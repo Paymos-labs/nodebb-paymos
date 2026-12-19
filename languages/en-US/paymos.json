@@ -1,0 +1,10 @@
+{
+  "title": "Paymos Crypto Payments",
+  "section-connection": "Paymos API Connection",
+  "section-payment-credentials": "Payment Credentials (Invoices, Channels, Refunds)",
+  "section-payout-credentials": "Payout Credentials (Optional — Withdrawals & Balances)",
+  "section-webhooks": "Verified Webhooks",
+  "section-docs": "Documentation & Reference",
+  "secret-configured": "Configured",
+  "secret-not-configured": "Not configured"
+}

@@ -1,0 +1,19 @@
+{
+  "id": "nodebb-plugin-paymos",
+  "name": "Paymos Crypto Payments",
+  "description": "Accept crypto payments in NodeBB with Paymos — 4 stablecoins (USDT, USDC, USD1, DAI) and gold-backed XAUT across 13 mainnet networks, canonical HMAC-SHA256 API client, and fail-closed verified webhook receiver.",
+  "url": "https://paymos.io/docs/overview",
+  "library": "./library.js",
+  "settingsRoute": "/admin/plugins/paymos",
+  "hooks": [
+    { "hook": "static:app.load", "method": "init" },
+    { "hook": "filter:admin.header.build", "method": "addAdminNavigation" },
+    { "hook": "static:api.routes", "method": "addRoutes" }
+  ],
+  "modules": {
+    "../admin/plugins/paymos.js": "./static/lib/admin.js"
+  },
+  "templates": "static/templates",
+  "languages": "languages",
+  "defaultLang": "en-US"
+}

@@ -1,0 +1,49 @@
+{
+  "name": "nodebb-plugin-paymos",
+  "version": "1.0.0",
+  "description": "Accept crypto payments in NodeBB with Paymos — 4 stablecoins (USDT, USDC, USD1, DAI) and gold-backed XAUT across 13 mainnet networks, canonical HMAC-SHA256 API client, and fail-closed verified webhook receiver.",
+  "main": "library.js",
+  "homepage": "https://paymos.io/docs/overview",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Paymos-labs/nodebb-paymos.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Paymos-labs/nodebb-paymos/issues"
+  },
+  "author": "Alex Volkov <alex@paymos.io>",
+  "license": "MIT",
+  "keywords": [
+    "nodebb",
+    "nodebb-plugin",
+    "paymos",
+    "crypto-payments",
+    "webhooks",
+    "stablecoins",
+    "usdt",
+    "usdc"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "nbbpm": {
+    "compatibility": "^3.0.0 || ^4.0.0"
+  },
+  "files": [
+    "library.js",
+    "plugin.json",
+    "lib/",
+    "static/",
+    "languages/",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md"
+  ],
+  "scripts": {
+    "test": "node --test tests/conformance.test.js tests/schema-and-catalog.test.js tests/webhook-and-nodebb.test.js"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
