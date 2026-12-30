@@ -508,6 +508,19 @@ function validateAndMergeSettings(existing, patch) {
     next.allowUnknownWebhookEvents = parseBooleanFlag(patch.allowUnknownWebhookEvents, false);
   }
 
+  const envCheck = webhook.resolveExpectedWebhookIsTest({
+    apiKey: next.apiKey || next.payoutApiKey,
+    webhookSecret: next.webhookSecret,
+  });
+  if (!envCheck.ok) {
+    return {
+      ok: false,
+      field: 'webhookSecret',
+      code: 'environment_mismatch',
+      detail: 'Webhook signing secret prefix conflicts with configured Paymos API key environment.',
+    };
+  }
+
   return { ok: true, settings: next };
 }
 
@@ -619,6 +632,10 @@ function createWebhookMiddleware(options = {}) {
       return {
         webhookSecret:
           options.webhookSecret !== undefined ? options.webhookSecret : stored.webhookSecret,
+        apiKey:
+          options.apiKey !== undefined ? options.apiKey : stored.apiKey || stored.payoutApiKey,
+        expectedEnvironment:
+          options.expectedEnvironment !== undefined ? options.expectedEnvironment : undefined,
         toleranceSeconds:
           options.toleranceSeconds !== undefined
             ? options.toleranceSeconds

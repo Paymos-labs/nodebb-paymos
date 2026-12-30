@@ -600,3 +600,92 @@ test('isValidBaseUrl enforces strict HTTPS public origins, rejects loopback by d
   assert.equal(isValidBaseUrl('https://10.0.0.1'), false);
   assert.equal(isValidBaseUrl('https://user:pass@api.paymos.io'), false);
 });
+
+test('R10-A4-10: encodePathSegment and PaymosClient reject "." and ".." dot-segments while preserving encodePathSegment("a/b") === "a%2Fb"', async () => {
+  assert.equal(signer.encodePathSegment('a/b'), 'a%2Fb');
+  assert.equal(signer.encodePathSegment('inv_123'), 'inv_123');
+
+  for (const badSegment of ['', '   ', '.', '..', 'inv 1', 'inv\n1', 'inv\r\n1']) {
+    assert.throws(
+      () => signer.encodePathSegment(badSegment),
+      TypeError,
+      `Expected encodePathSegment to reject ${JSON.stringify(badSegment)}`,
+    );
+  }
+
+  for (const badPath of ['/v1/invoices/.', '/v1/invoices/..', '/v1/invoices/../balances']) {
+    assert.throws(
+      () =>
+        signer.signRequestHeaders({
+          apiKey: 'pk_test_key',
+          apiSecret: 'sk_test_secret',
+          timestamp: 1700000000,
+          method: 'GET',
+          path: badPath,
+        }),
+      /dot-segments/,
+    );
+  }
+
+  let fetchCalls = 0;
+  const client = new PaymosClient({
+    apiKey: 'pk_test_key',
+    apiSecret: 'sk_test_secret',
+    fetch: async () => {
+      fetchCalls += 1;
+      return mockResponse(200, {});
+    },
+  });
+
+  for (const dotId of ['.', '..', ' . ', ' .. ', 'inv 1', 'inv\n1']) {
+    await assert.rejects(() => client.invoices.get(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(
+      () => client.invoices.cancel(dotId, 'valid reason'),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(
+      () => client.invoices.confirmPayment(dotId, { currency: 'USDT', network: 'TRC20' }),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(
+      () => client.invoices.simulatePayment(dotId, 'paid'),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(() => client.paymentChannels.get(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(() => client.paymentChannels.block(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(() => client.paymentChannels.unblock(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(
+      () =>
+        client.paymentChannels.simulateDeposit(dotId, {
+          amount: '10.00',
+          currency: 'USDT',
+          network: 'TRC20',
+        }),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(
+      () => client.paymentChannelDeposits.get(dotId),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(() => client.refunds.get(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(
+      () => client.refunds.simulate(dotId, 'completed'),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(() => client.withdrawals.get(dotId), problem.PaymosConfigurationError);
+    await assert.rejects(
+      () => client.withdrawals.cancel(dotId, 'valid reason'),
+      problem.PaymosConfigurationError,
+    );
+    await assert.rejects(
+      () => client.withdrawals.simulateCompletion(dotId),
+      problem.PaymosConfigurationError,
+    );
+  }
+
+  await assert.rejects(
+    () => client.request({ method: 'GET', path: '/v1/invoices/../balances' }),
+    problem.PaymosConfigurationError,
+  );
+  assert.equal(fetchCalls, 0);
+});

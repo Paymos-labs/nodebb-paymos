@@ -6,9 +6,18 @@
   "library": "./library.js",
   "settingsRoute": "/admin/plugins/paymos",
   "hooks": [
-    { "hook": "static:app.load", "method": "init" },
-    { "hook": "filter:admin.header.build", "method": "addAdminNavigation" },
-    { "hook": "static:api.routes", "method": "addRoutes" }
+    {
+      "hook": "static:app.load",
+      "method": "init"
+    },
+    {
+      "hook": "filter:admin.header.build",
+      "method": "addAdminNavigation"
+    },
+    {
+      "hook": "static:api.routes",
+      "method": "addRoutes"
+    }
   ],
   "modules": {
     "../admin/plugins/paymos.js": "./static/lib/admin.js"

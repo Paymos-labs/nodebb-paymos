@@ -680,3 +680,160 @@ test('CRITICAL-2, CRITICAL-4, HIGH-3, HIGH-5, MEDIUM-5: secret isolation in plug
   });
   assert.ok(forwardedErr instanceof Error);
 });
+
+test('R10-A4-07: NodeBB webhook enforces apiKey / whsec_* prefix & strict boolean data.is_test parity before dedup and hooks', async () => {
+  plugin.resetRuntime();
+  const now = 1700000000;
+  const firedHooks = [];
+  const acquireCalls = [];
+
+  const publicStore = {
+    apiKey: 'pk_live_prod1234',
+    webhookToleranceSeconds: 300,
+    webhookMaxPayloadBytes: 1048576,
+  };
+  const secretStore = {
+    webhookSecret: 'whsec_live_prod_secret',
+  };
+
+  const baseStore = new webhook.InMemoryDedupStore();
+  const spyStore = {
+    tryAcquire(eventId) {
+      acquireCalls.push(eventId);
+      return baseStore.tryAcquire(eventId);
+    },
+    markDone(eventId) {
+      return baseStore.markDone(eventId);
+    },
+    release(eventId) {
+      return baseStore.release(eventId);
+    },
+  };
+
+  plugin.configureRuntime({
+    meta: {
+      settings: {
+        get: async () => ({ ...publicStore }),
+        set: async (_hash, next) => Object.assign(publicStore, next),
+      },
+    },
+    db: {
+      getObject: async (key) => (key === plugin.SECRETS_DB_KEY ? { ...secretStore } : null),
+      setObject: async (key, obj) => {
+        if (key === plugin.SECRETS_DB_KEY) Object.assign(secretStore, obj);
+      },
+      deleteObjectFields: async () => {},
+    },
+    plugins: {
+      hooks: {
+        fire: async (hookName, data) => {
+          firedHooks.push({ hookName, data });
+        },
+      },
+    },
+    dedupStore: spyStore,
+    nowSeconds: () => now,
+  });
+
+  // 1. saveSettings rejects conflicting apiKey vs whsec_* prefix
+  const conflictSave = await plugin.saveSettings({
+    apiKey: 'pk_live_prod1234',
+    webhookSecret: 'whsec_test_wrong_env',
+  });
+  assert.equal(conflictSave.ok, false);
+  assert.equal(conflictSave.code, 'environment_mismatch');
+
+  const handler = plugin.createWebhookMiddleware();
+
+  const sendPayload = async (secret, data, eventId) => {
+    const raw = JSON.stringify({
+      event_id: eventId,
+      event_type: 'invoice.paid',
+      version: 1,
+      occurred_at: now,
+      data,
+    });
+    const sig = webhook.computeWebhookSignatureHeader(raw, secret, now);
+    const req = {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-webhook-signature': sig,
+      },
+      rawBody: Buffer.from(raw, 'utf8'),
+    };
+    const res = createMockResponse();
+    await handler(req, res);
+    return res;
+  };
+
+  // 2. Live config rejects sandbox (is_test: true), missing is_test, null, string, and numeric values BEFORE dedup/hooks
+  const badDatas = [
+    { invoice_id: 'inv_1', is_test: true },
+    { invoice_id: 'inv_2' },
+    { invoice_id: 'inv_3', is_test: null },
+    { invoice_id: 'inv_4', is_test: 'false' },
+    { invoice_id: 'inv_5', is_test: 'true' },
+    { invoice_id: 'inv_6', is_test: 0 },
+    { invoice_id: 'inv_7', is_test: 1 },
+  ];
+  for (let i = 0; i < badDatas.length; i += 1) {
+    const res = await sendPayload('whsec_live_prod_secret', badDatas[i], `evt_bad_${i}`);
+    assert.equal(res.state.statusCode, 403, `case ${i}`);
+    assertProblemHeaders(res.state.headers);
+    assert.equal(JSON.parse(res.state.body).code, 'environment_mismatch');
+  }
+  assert.equal(acquireCalls.length, 0);
+  assert.equal(firedHooks.length, 0);
+
+  // 3. Live config accepts strict boolean is_test: false
+  const okLive = await sendPayload(
+    'whsec_live_prod_secret',
+    { invoice_id: 'inv_live_ok', is_test: false },
+    'evt_live_ok',
+  );
+  assert.equal(okLive.state.statusCode, 200);
+  assert.deepEqual(acquireCalls, ['evt_live_ok']);
+  assert.equal(firedHooks.length, 4);
+
+  // 4. Conflicting stored apiKey (pk_live_*) vs webhookSecret (whsec_test_*) fails closed 403 even with is_test: true or false
+  secretStore.webhookSecret = 'whsec_test_conflicting';
+  for (const flag of [true, false]) {
+    const res = await sendPayload(
+      'whsec_test_conflicting',
+      { invoice_id: 'inv_conflict', is_test: flag },
+      `evt_conflict_${flag}`,
+    );
+    assert.equal(res.state.statusCode, 403);
+    assertProblemHeaders(res.state.headers);
+    assert.equal(JSON.parse(res.state.body).code, 'environment_mismatch');
+  }
+  assert.deepEqual(acquireCalls, ['evt_live_ok']);
+
+  // 5. Unprefixed whsec_* secret WITH pk_live_* apiKey still enforces is_test === false
+  secretStore.webhookSecret = 'whsec_generic_unprefixed';
+  const unprefixedSandboxRes = await sendPayload(
+    'whsec_generic_unprefixed',
+    { invoice_id: 'inv_unprefixed_sandbox', is_test: true },
+    'evt_unprefixed_sandbox',
+  );
+  assert.equal(unprefixedSandboxRes.state.statusCode, 403);
+  assert.equal(JSON.parse(unprefixedSandboxRes.state.body).code, 'environment_mismatch');
+
+  const unprefixedLiveRes = await sendPayload(
+    'whsec_generic_unprefixed',
+    { invoice_id: 'inv_unprefixed_live', is_test: false },
+    'evt_unprefixed_live',
+  );
+  assert.equal(unprefixedLiveRes.state.statusCode, 200);
+  assert.deepEqual(acquireCalls, ['evt_live_ok', 'evt_unprefixed_live']);
+
+  // 6. Unprefixed whsec_* secret WITHOUT apiKey stays backwards compatible when is_test is omitted
+  publicStore.apiKey = '';
+  const legacyRes = await sendPayload(
+    'whsec_generic_unprefixed',
+    { invoice_id: 'inv_legacy_ok' },
+    'evt_legacy_ok',
+  );
+  assert.equal(legacyRes.state.statusCode, 200);
+});
