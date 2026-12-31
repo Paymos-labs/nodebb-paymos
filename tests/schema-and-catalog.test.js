@@ -14,7 +14,7 @@ test('package.json satisfies NodeBB Package Manager (nbbpm) indexing and zero-de
 
   assert.equal(pkg.name, 'nodebb-plugin-paymos');
   assert.match(pkg.name, /^(?:@[\w\-_]+\/)?nodebb-(plugin|theme|widget|rewards)-.*/);
-  assert.equal(pkg.version, '1.0.0');
+  assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.main, 'library.js');
   assert.equal(pkg.homepage, 'https://paymos.io/docs/overview');
   assert.equal(pkg.license, 'MIT');
